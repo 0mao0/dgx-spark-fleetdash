@@ -89,9 +89,14 @@ function sparkline(pts, color, h = 46) {
     ` r="2.6" fill="${color}"/></svg>`;
 }
 
-/* ---------- sparkline 双线（主指标实线 + 显存虚线, 各自归一化） ---------- */
-// 双线同 Y 轴没有意义(量纲不同), 各自 min/max 归一化, 悬停 tooltip 读真值。
+/* ---------- sparkline 双线（显存红实线 + 主指标灰虚线, 各自归一化） ---------- */
+// 用户口径(11-28): 卡片里红色实线一律=显存线; 灰/彩色虚线=该卡主指标线
+// (llm=生成 tok/s, tts=TTFT, 其余=请求速率)。双线同 Y 轴没有意义(量纲
+// 不同), 各自 min/max 归一化, 悬停 tooltip 读真值。
+const VRAM_COLOR = "#e5484d";   // 显存=红实线(与温度行同色系, B 栏内=显存专用)
+const MAIN_COLOR = "#8b98a9";   // 主指标=灰虚线
 function sparkline2(pts1, c1, pts2, c2, h = 46) {
+  // pts1=主指标(c1 色, 虚线), pts2=显存(c2 色, 实线)
   const W = 300, H = h, PAD = 4;
   if (!pts1 || pts1.length < 2) return null;
   const t0 = pts1[0][0], t1 = pts1[pts1.length - 1][0];
@@ -116,12 +121,12 @@ function sparkline2(pts1, c1, pts2, c2, h = 46) {
   };
   let b = "";
   if (pts2 && pts2.length >= 2) {
-    // 第二线时间轴可能比主线短(服务刚上线): 裁剪进主线窗口
+    // 显存线时间轴可能比主线短(服务刚上线): 裁剪进主线窗口
     const p2 = pts2.filter((p) => p[0] >= t0 - gap && p[0] <= t1 + gap);
-    if (p2.length >= 2) b = geo(p2, c2, "5 3");
+    if (p2.length >= 2) b = geo(p2, c2, "none");   // 红实线=显存, 最后画保证不被灰线盖住
   }
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">` +
-    b + geo(pts1, c1, "none") + `</svg>`;
+    `<g opacity="0.55">${geo(pts1, c1, "5 3")}</g>` + b + `</svg>`;
 }
 
 /* ---------- 堆叠柱状图（内存按服务归因） ---------- */
@@ -201,18 +206,28 @@ const PTS_FMT = {
   "TTFT": (v) => fmtNum(v / 1000, 2) + " s",
   "请求/s": (v) => fmtNum(v, 2) + " /s",
 };
-function rowEl(nameHtml, val, sub, pts, color, fmt) {
+function rowEl(nameHtml, val, sub, pts, color, fmt, vramPts) {
   const el = document.createElement("div");
   el.className = "row";
   const axis = pts && pts.length >= 2
     ? `<span class="axis">${fmtAxisTs(pts[0][0])} →</span>` : "";
+  // B 栏双线口径(11-28): 显存时序 ≥2 点 → 红实线=显存 + 灰虚线=主指标;
+  // 无显存归因的卡(纯 CPU/C++ 服务)保持单线, 颜色不变.
+  const dual = vramPts && vramPts.length >= 2 && pts && pts.length >= 2;
+  const chart = dual
+    ? sparkline2(pts, MAIN_COLOR, vramPts, VRAM_COLOR)
+    : sparkline(pts, color);
   el.innerHTML =
     `<div class="stats"><span class="name">${nameHtml}</span>` +
     `<span class="val">${val}</span><span class="sub">${sub || ""}</span></div>` +
-    `<div class="chart">${axis}${sparkline(pts, color)}</div>`;
+    `<div class="chart">${axis}${chart}</div>`;
   if (pts && pts.length >= 2) {
     const svg = el.querySelector("svg");
-    if (svg) svg._fd = { pts, fmt: fmt || ((v) => fmtNum(v, 1)) };
+    if (svg) {
+      svg._fd = { pts, fmt: fmt || ((v) => fmtNum(v, 1)) };
+      if (dual) svg._fd.extra = { pts: vramPts, label: "显存",
+                                  fmt: (v) => fmtNum(v / 1024, 1) + " G" };
+    }
   }
   return el;
 }
@@ -332,21 +347,9 @@ function svcRow(m, ser) {
   }
   // 每张卡片都带显存归因(GB10 统一内存: 这个数就是该服务实际占的内存)
   if (m.vram && m.vram > 0) sub = (sub ? sub + " · " : "") + `VRAM ${fmtNum(m.vram / 1024, 1)}G`;
+  // 双线口径交给 rowEl: vram 时序 ≥2 点自动画 红实线=显存 + 灰虚线=主指标
   const el = rowEl(nameHtml + (ptsLabel ? `<span class="badge">${ptsLabel}</span>` : ""),
-                   val, sub, pts, dead ? "#e5484d" : color, PTS_FMT[ptsLabel]);
-  // 显存第二曲线: 任何服务只要 vram 时序 ≥2 点, 主图升级成双线
-  // (主线=本卡主指标实线, 副线=显存虚线, 各自归一化, 悬停分别读真值)
-  const vramPts = g("vram");
-  if (vramPts.length >= 2 && pts.length >= 2) {
-    const svg = sparkline2(pts, dead ? "#e5484d" : color, vramPts, "#6f9bff");
-    if (svg) {
-      el.querySelector(".chart").innerHTML =
-        `<span class="axis">${fmtAxisTs(pts[0][0])} →</span>` + svg;
-      const s2 = el.querySelector("svg");
-      s2._fd = { pts, fmt: PTS_FMT[ptsLabel] || ((v) => fmtNum(v, 1)),
-                 extra: { pts: vramPts, label: "显存", fmt: (v) => fmtNum(v / 1024, 1) + " G" } };
-    }
-  }
+                   val, sub, pts, dead ? "#e5484d" : color, PTS_FMT[ptsLabel], g("vram"));
   if (dead) el.classList.add("dead");
   return el;
 }
