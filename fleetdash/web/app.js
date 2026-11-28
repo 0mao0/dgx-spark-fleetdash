@@ -227,8 +227,11 @@ function rowEl(nameHtml, val, sub, pts, color, fmt, vramPts) {
   const chart = dual
     ? sparkline2(pts, MAIN_COLOR, vramPts, VRAM_COLOR)
     : sparkline(pts, color);
+  // 名字行结构(11-28): 绿点+名字第一行不折断, 徽章可折到第二行
+  const nameInner = nameHtml.replace(/^(<span class="kind"[^>]*><\/span>)([\s\S]*?)(<span class="badge">[\s\S]*)$/,
+    (mm, dot, nm, badges) => `${dot}<span class="nm">${nm}</span>${badges}`);
   el.innerHTML =
-    `<div class="stats"><span class="name">${nameHtml}</span>` +
+    `<div class="stats"><span class="name">${nameInner}</span>` +
     `<span class="val">${val}</span><span class="sub">${sub || ""}</span></div>` +
     `<div class="chart">${axis}${chart}</div>`;
   if (pts && pts.length >= 2) {

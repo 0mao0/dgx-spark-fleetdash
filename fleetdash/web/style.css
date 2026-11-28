@@ -72,13 +72,16 @@ main {
   text-transform: uppercase; letter-spacing: 1px; margin: 2px 2px 8px;
 }
 .row {
-  display: grid; grid-template-columns: 118px 1fr; gap: 10px;
+  display: grid; grid-template-columns: minmax(118px, auto) 1fr; gap: 10px;
   background: var(--card); border: 1px solid var(--line);
   border-radius: 10px; padding: 10px 12px; margin-bottom: 8px;
   align-items: center; min-height: 56px;
 }
 .stats { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.stats .name { font-size: 12px; color: var(--sub); }
+/* 服务名行: 第一行=圆点+服务名(不折断, 长名撑宽左列), 徽章(ASR/请求/s)
+   自动换到第二行——11-28 用户口径 */
+.stats .name { font-size: 12px; color: var(--sub); flex-wrap: wrap; }
+.stats .name .nm { white-space: nowrap; }
 .stats .val { font-size: 19px; font-weight: 650; font-variant-numeric: tabular-nums;
   white-space: nowrap; }
 .stats .sub { font-size: 11px; color: var(--faint); white-space: nowrap;
