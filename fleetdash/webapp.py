@@ -2,6 +2,7 @@
 """HTTP 层：静态页面(/, /app.js, /style.css) + 数据端点(/api/page, /api/agg,
 /api/health) + 电源端点(/api/power)。页面本体在 web/ 目录，逻辑全在浏览器
 (app.js)，服务端不再拼 HTML。"""
+import hashlib
 import json
 import os
 import subprocess
@@ -311,9 +312,27 @@ class H(BaseHTTPRequestHandler):
     def _static(self, name, ctype):
         try:
             with open(os.path.join(WEB_DIR, name), "rb") as f:
-                self._send(200, f.read(), ctype)
+                body = f.read()
         except OSError:
             self._send(404, "missing " + name, "text/plain")
+            return
+        # 11-28 web 资源不带 Cache-Control → 浏览器启发式缓存旧 app.js,
+        # 前端改动必须硬刷才见效(fleetdash 已知坑). 改发 no-cache:
+        # 每次带条件请求, 未变回 304, 变化即拿新文件.
+        h = hashlib.sha1(body).hexdigest()
+        etag = '"' + h[:32] + '"'
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("ETag", etag)
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_GET(self):
         from urllib.parse import urlparse, parse_qs
