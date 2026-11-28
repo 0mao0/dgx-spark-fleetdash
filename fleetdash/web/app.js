@@ -95,8 +95,9 @@ function sparkline(pts, color, h = 46) {
 // 不同), 各自 min/max 归一化, 悬停 tooltip 读真值。
 const VRAM_COLOR = "#e5484d";   // 显存=红实线(与温度行同色系, B 栏内=显存专用)
 const MAIN_COLOR = "#8b98a9";   // 主指标=灰虚线
-function sparkline2(pts1, c1, pts2, c2, h = 46) {
+function sparkline2(pts1, c1, pts2, c2, h = 46, tagVal = null) {
   // pts1=主指标(c1 色, 虚线), pts2=显存(c2 色, 实线)
+  // tagVal=右侧读数(MiB, 缺省取显存末点; 调用方传 snapshot 实时值)
   // RIGHT_PAD=曲线右侧让位区, 放实时显存读数(HTML 叠加, 不受非等比拉伸变形)
   const W = 300, H = h, PAD = 4, RIGHT_PAD = 64;
   if (!pts1 || pts1.length < 2) return null;
@@ -126,12 +127,15 @@ function sparkline2(pts1, c1, pts2, c2, h = 46) {
     const p2 = pts2.filter((p) => p[0] >= t0 - gap && p[0] <= t1 + gap);
     // 窗口内峰值显存(GB10 服务常驻分配, 末点≈峰值; 峰值更稳)
     const vpeak = Math.max(...p2.map((p) => p[1]));
+    const vnow = tagVal === null ? p2[p2.length - 1][1] : tagVal;
     if (vpeak > 0 && p2.length >= 2) {
       b = geo(p2, c2, "none");       // 红实线=显存, 最后画保证不被灰线盖住
-      // 曲线右侧实时显存读数(随 30s 刷新): 第一行 VRAM 标签、第二行数值,
-      // 数值字号与左侧主数值(.stats .val)一致
-      const vy = fmtNum(vpeak / 1024, 1) + "GB";
-      tag = `<div class="vtag"><div class="vl">VRAM</div><div class="vv" style="color:${c2}">${vy}</div></div>`;
+      // 曲线右侧实时显存读数(=snapshot 当前值, 随 30s 刷新): 第一行 VRAM
+      // 标签、第二行数值, 数值字号与左侧主数值(.stats .val)一致;
+      // 当前归因为 0(服务停/无显存)时数值置灰
+      const vy = fmtNum(vnow / 1024, 1) + "GB";
+      const vc = vnow > 0 ? c2 : "#5b6675";
+      tag = `<div class="vtag"><div class="vl">VRAM</div><div class="vv" style="color:${vc}">${vy}</div></div>`;
     }
   }
   return tag + `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">` +
@@ -215,7 +219,7 @@ const PTS_FMT = {
   "TTFT": (v) => fmtNum(v / 1000, 2) + " s",
   "请求/s": (v) => fmtNum(v, 2) + " /s",
 };
-function rowEl(nameHtml, val, sub, pts, color, fmt, vramPts) {
+function rowEl(nameHtml, val, sub, pts, color, fmt, vramPts, vramNow) {
   const el = document.createElement("div");
   el.className = "row";
   // B 栏双线口径(11-28): 显存时序 ≥2 点 → 红实线=显存 + 灰虚线=主指标;
@@ -225,7 +229,7 @@ function rowEl(nameHtml, val, sub, pts, color, fmt, vramPts) {
   const axis = pts && pts.length >= 2
     ? `<span class="axis${dual ? " tl" : ""}">${fmtAxisTs(pts[0][0])} →</span>` : "";
   const chart = dual
-    ? sparkline2(pts, MAIN_COLOR, vramPts, VRAM_COLOR)
+    ? sparkline2(pts, MAIN_COLOR, vramPts, VRAM_COLOR, 46, vramNow)
     : sparkline(pts, color);
   // 名字行结构(11-28): 绿点+名字第一行不折断, 徽章可折到第二行
   const nameInner = nameHtml.replace(/^(<span class="kind"[^>]*><\/span>)([\s\S]*?)(<span class="badge">[\s\S]*)$/,
@@ -358,9 +362,11 @@ function svcRow(m, ser) {
     pts = g("act_rate").length ? g("act_rate") : g("req_run");
     ptsLabel = g("act_rate").length ? "请求/s" : "并发";
   }
-  // 显存读数只在曲线右侧显示(11-28 用户口径), 左侧 sub 不再重复 VRAM 文本
+  // 显存读数只在曲线右侧显示(11-28 用户口径), 左侧 sub 不再重复 VRAM 文本;
+  // 读数取 snapshot 实时值(m.vram), 曲线仍是窗口历史
   const el = rowEl(nameHtml + (ptsLabel ? `<span class="badge">${ptsLabel}</span>` : ""),
-                   val, sub, pts, dead ? "#e5484d" : color, PTS_FMT[ptsLabel], g("vram"));
+                   val, sub, pts, dead ? "#e5484d" : color, PTS_FMT[ptsLabel],
+                   g("vram"), m.vram);
   if (dead) el.classList.add("dead");
   return el;
 }
