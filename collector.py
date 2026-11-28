@@ -53,6 +53,13 @@ SERVICES = {
             # 8007 sage 转正服务 2026-10-25: 容器 sage-api(原 sage-tf-test :18892 测试实例),
             # restart=unless-stopped, 与服务同名免别名; 无 systemd 单元, 活体靠端口探。
             8007: ("sage-api", "llm", "sage-a1.5·TF"),
+            # 11-28 Inkling 升 sxuff 配方(vLLM 镜像+DFlash2 投机解码)入监: 容器
+            # inkling2-sxuff(:18900, host 网络, util 0.36, 实测 50 tok/s, 旧 stock
+            # 28.4 的 1.8×)。绑 tailnet IP 非回环, 本机 curl 127.0.0.1 不通属预期,
+            # 探活走 100.125.117.85 时 collector 按监听地址自处理(同 reuse/yolo 双绑口径)。
+            # 服务名==容器名(docker 户口, 显存/进程归因免别名)。
+            # vLLM 镜像自带 /metrics, llm 类型双路采集可用。
+            18900: ("inkling2-sxuff", "llm", "Inkling-2-Mini·vLLM"),
             # 11-01 RE-USE 语音修复按需服务入监: 容器 reuse-enhance(NVIDIA 9.6M 洗声,
             # GPU ~1G), 宿主 18060(127.0.0.1+Tailscale 双绑), 公网经 VPS /api/reuse/
             # 带 key 发布。按需清洗(录参考音前), 不在 ASR 主链路上。docker 服务无
@@ -68,6 +75,8 @@ SERVICES = {
         # 10-25: embed/rerank 引擎 venv→docker(vllm/vllm-openai:v0.32.0),
         # 服务名沿用 embed-api/rerank-api(代理仍裸 systemd), 容器实名 embed/rerank。
         "containers": {"tf-qwen36": "tf_qwen36_35b",
+                       # 11-28: Inkling 升 sxuff(vLLM 镜像), 服务名=容器名同串, 显存/进程直接认领
+                       "inkling2-sxuff": "inkling2-sxuff",
                        "embed-api": "embed", "rerank-api": "rerank",
                        # 10-29: ASR 换 Qwen3-ASR 后显存挂 q3asr-prod 容器(服务名≠容器名)
                        "asr-api": "q3asr-prod",
@@ -299,6 +308,28 @@ def http_code(url, timeout=3):
         return None
 
 
+def host_probe_ip():
+    """探活回退地址: 本机 primary IPv4 (Tailscale 绑定服务绑 tailnet IP 时
+    127.0.0.1 不可达, 如 11-28 的 inkling2-sxuff 绑 100.125.117.85:18900)。
+    缓存; 拿不到返回 None(此时维持 127.0.0.1 语义不变)。"""
+    global _HOST_PROBE_IP, _HOST_PROBE_TRIED
+    if _HOST_PROBE_TRIED:
+        return _HOST_PROBE_IP
+    _HOST_PROBE_TRIED = True
+    try:
+        import socket
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("100.100.100.100", 80))   # Tailscale 代答地址, 不外发包
+        _HOST_PROBE_IP = s.getsockname()[0]
+        s.close()
+    except Exception:
+        _HOST_PROBE_IP = None
+    return _HOST_PROBE_IP
+
+_HOST_PROBE_IP = None
+_HOST_PROBE_TRIED = False
+
+
 def probe_svc(listen_port, backend):
     """真探活: HTTP 服务器是否真的在应答、引擎是否还活着。
 
@@ -308,14 +339,23 @@ def probe_svc(listen_port, backend):
     proxy 入口(监听 != 后端, 如 8004->18004)要求两个端口都应答, 否则算死。
     单请求超时 3s: 全部服务脑死挂满的极端情况 6 服务 x 2 请求 x 3s 会拖过
     30s 周期, collector 会跳槽而不是补跑, 由 edge 的 STALE 兜底告警。
+    绑非回环地址的服务(127.0.0.1 连拒时)自动换本机 primary IP 重试一次。
     """
     ports = [backend] if backend == listen_port else [backend, listen_port]
     for p in ports:
         code = http_code(f"http://127.0.0.1:{p}/health")
         if code is None:
+            ip = host_probe_ip()
+            if ip:
+                code = http_code(f"http://{ip}:{p}/health")
+        if code is None:
             return 0
         if code == 404:
             code = http_code(f"http://127.0.0.1:{p}/")
+            if code is None:
+                ip = host_probe_ip()
+                if ip:
+                    code = http_code(f"http://{ip}:{p}/")
             if code is None:
                 return 0
         if code >= 500:
@@ -564,8 +604,13 @@ def proc_top(vram_map, p2svc, limit=12):
 
 # ---------------------------------------------------------------- vLLM TPS
 def vllm_metrics(port):
-    """解析 vLLM /metrics 里我们要的标量。"""
+    """解析 vLLM /metrics 里我们要的标量。绑非回环地址的引擎(127.0.0.1 拒连,
+    如 11-28 inkling2-sxuff) 自动换本机 primary IP 重试。"""
     txt = http_get(f"http://127.0.0.1:{port}/metrics")
+    if not txt:
+        ip = host_probe_ip()
+        if ip:
+            txt = http_get(f"http://{ip}:{port}/metrics")
     if not txt:
         return None
     out = {}
