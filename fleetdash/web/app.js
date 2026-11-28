@@ -89,6 +89,41 @@ function sparkline(pts, color, h = 46) {
     ` r="2.6" fill="${color}"/></svg>`;
 }
 
+/* ---------- sparkline 双线（主指标实线 + 显存虚线, 各自归一化） ---------- */
+// 双线同 Y 轴没有意义(量纲不同), 各自 min/max 归一化, 悬停 tooltip 读真值。
+function sparkline2(pts1, c1, pts2, c2, h = 46) {
+  const W = 300, H = h, PAD = 4;
+  if (!pts1 || pts1.length < 2) return null;
+  const t0 = pts1[0][0], t1 = pts1[pts1.length - 1][0];
+  const span = Math.max(1, t1 - t0);
+  const gap = span / pts1.length * 3;
+  const X = (t) => PAD + (t - t0) / span * (W - 2 * PAD);
+  const geo = (pts, c, dash) => {
+    const vs = pts.map((p) => p[1]);
+    let lo = Math.min(...vs), hi = Math.max(...vs);
+    if (hi - lo < 1e-9) { hi += 0.5; lo -= 0.5; }
+    const Y = (v) => H - PAD - (v - lo) / (hi - lo) * (H - 2 * PAD);
+    let d = "", open = false, lastT = null;
+    for (const [t, v] of pts) {
+      d += `${(open && t - lastT <= gap) ? "L" : "M"}${X(t).toFixed(1)},${Y(v).toFixed(1)}`;
+      open = true; lastT = t;
+    }
+    const last = pts[pts.length - 1];
+    return `<path d="${d}" fill="none" stroke="${c}" stroke-width="1.4"` +
+      ` stroke-dasharray="${dash}" opacity="0.9" stroke-linejoin="round"` +
+      ` vector-effect="non-scaling-stroke"/>` +
+      `<circle cx="${X(last[0]).toFixed(1)}" cy="${Y(last[1]).toFixed(1)}" r="2.2" fill="${c}"/>`;
+  };
+  let b = "";
+  if (pts2 && pts2.length >= 2) {
+    // 第二线时间轴可能比主线短(服务刚上线): 裁剪进主线窗口
+    const p2 = pts2.filter((p) => p[0] >= t0 - gap && p[0] <= t1 + gap);
+    if (p2.length >= 2) b = geo(p2, c2, "5 3");
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">` +
+    b + geo(pts1, c1, "none") + `</svg>`;
+}
+
 /* ---------- 堆叠柱状图（内存按服务归因） ---------- */
 // pts: [[ts, v1, v2, ...seg...]], colors 与 seg 对齐(含可选残差段), 零宽段跳过
 function stackBars(pts, colors, h = 46) {
@@ -299,6 +334,19 @@ function svcRow(m, ser) {
   if (m.vram && m.vram > 0) sub = (sub ? sub + " · " : "") + `VRAM ${fmtNum(m.vram / 1024, 1)}G`;
   const el = rowEl(nameHtml + (ptsLabel ? `<span class="badge">${ptsLabel}</span>` : ""),
                    val, sub, pts, dead ? "#e5484d" : color, PTS_FMT[ptsLabel]);
+  // 显存第二曲线: 任何服务只要 vram 时序 ≥2 点, 主图升级成双线
+  // (主线=本卡主指标实线, 副线=显存虚线, 各自归一化, 悬停分别读真值)
+  const vramPts = g("vram");
+  if (vramPts.length >= 2 && pts.length >= 2) {
+    const svg = sparkline2(pts, dead ? "#e5484d" : color, vramPts, "#6f9bff");
+    if (svg) {
+      el.querySelector(".chart").innerHTML =
+        `<span class="axis">${fmtAxisTs(pts[0][0])} →</span>` + svg;
+      const s2 = el.querySelector("svg");
+      s2._fd = { pts, fmt: PTS_FMT[ptsLabel] || ((v) => fmtNum(v, 1)),
+                 extra: { pts: vramPts, label: "显存", fmt: (v) => fmtNum(v / 1024, 1) + " G" } };
+    }
+  }
   if (dead) el.classList.add("dead");
   return el;
 }
@@ -495,6 +543,18 @@ document.addEventListener("mousemove", (e) => {
         `<span>${fmtNum(row[s], 1)} G</span></div>`;
     }
     tip.innerHTML = html;
+  } else if (fd.extra) {
+    // 双线卡: 主指标 + 显存各读各的最近点
+    const ep = fd.extra.pts;
+    let eHtml = "";
+    if (ep.length) {
+      let e0 = 0, e1 = ep.length - 1;
+      while (e1 - e0 > 1) { const mid = (e0 + e1) >> 1;
+        if (ep[mid][0] < tHit) e0 = mid; else e1 = mid; }
+      const ei = (ep[e1][0] - tHit) < (tHit - ep[e0][0]) ? e1 : e0;
+      eHtml = `<div style="color:#93a0b4">${fd.extra.label}: ${fd.extra.fmt(ep[ei][1])}</div>`;
+    }
+    tip.innerHTML = `<div>${fmtTipTs(t, t1 - t0 > 14400)} · ${fd.fmt(v)}</div>` + eHtml;
   } else {
     tip.textContent = `${fmtTipTs(t, t1 - t0 > 14400)} · ${fd.fmt(v)}`;
   }
