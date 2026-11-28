@@ -89,9 +89,15 @@ main {
 .chart .axis { position: absolute; top: 1px; right: 4px; z-index: 1;
   font-size: 9px; color: var(--faint); pointer-events: none;
   font-variant-numeric: tabular-nums; }
-/* 双线卡片曲线右侧实时显存读数(11-28 用户口径) */
-.chart .vtag { position: absolute; z-index: 2; font-size: 11px; font-weight: 600;
-  pointer-events: none; font-variant-numeric: tabular-nums;
+/* 双线卡片曲线右侧实时显存读数(11-28 用户口径): 两行=VRAM 标签+数值,
+   数值与左侧主数值同字号(.stats .val 19px, 手机 17px 见下方媒体查询) */
+.chart .vtag { position: absolute; right: 2px; top: 50%; transform: translateY(-50%);
+  z-index: 2; text-align: right; line-height: 1.25; pointer-events: none;
+  font-variant-numeric: tabular-nums; }
+.chart .vtag .vl { font-size: 10px; color: var(--faint); }
+/* 双线卡片时间标注改左上, 避让右侧 VRAM 读数 */
+.chart .axis.tl { left: 4px; right: auto; }
+.chart .vtag .vv { font-size: 19px; font-weight: 650;
   text-shadow: 0 0 4px var(--bg), 0 0 4px var(--bg); }
 /* 悬停读数 */
 #tip { position: fixed; z-index: 40; background: var(--card2);
@@ -136,6 +142,7 @@ main {
   main { grid-template-columns: 1fr; padding: 10px 10px 24px; }
   .row { grid-template-columns: 104px 1fr; padding: 8px 10px; }
   .stats .val { font-size: 17px; }
+  .chart .vtag .vv { font-size: 17px; }  /* 右侧显存数值与左侧同步缩 */
   header > .hosts { margin-right: 0; }   /* 手机自然换行, 不占整行 */
 }
 @media (min-width: 901px) {

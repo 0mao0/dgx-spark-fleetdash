@@ -98,7 +98,7 @@ const MAIN_COLOR = "#8b98a9";   // 主指标=灰虚线
 function sparkline2(pts1, c1, pts2, c2, h = 46) {
   // pts1=主指标(c1 色, 虚线), pts2=显存(c2 色, 实线)
   // RIGHT_PAD=曲线右侧让位区, 放实时显存读数(HTML 叠加, 不受非等比拉伸变形)
-  const W = 300, H = h, PAD = 4, RIGHT_PAD = 52;
+  const W = 300, H = h, PAD = 4, RIGHT_PAD = 64;
   if (!pts1 || pts1.length < 2) return null;
   const t0 = pts1[0][0], t1 = pts1[pts1.length - 1][0];
   const span = Math.max(1, t1 - t0);
@@ -128,9 +128,10 @@ function sparkline2(pts1, c1, pts2, c2, h = 46) {
     const vpeak = Math.max(...p2.map((p) => p[1]));
     if (vpeak > 0 && p2.length >= 2) {
       b = geo(p2, c2, "none");       // 红实线=显存, 最后画保证不被灰线盖住
-      // 曲线右侧实时显存读数(随 30s 刷新)
-      const vy = fmtNum(vpeak / 1024, 1) + "G";
-      tag = `<span class="vtag" style="right:2px;top:calc(50% - 8px);color:${c2}">${vy}</span>`;
+      // 曲线右侧实时显存读数(随 30s 刷新): 第一行 VRAM 标签、第二行数值,
+      // 数值字号与左侧主数值(.stats .val)一致
+      const vy = fmtNum(vpeak / 1024, 1) + "GB";
+      tag = `<div class="vtag"><div class="vl">VRAM</div><div class="vv" style="color:${c2}">${vy}</div></div>`;
     }
   }
   return tag + `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">` +
@@ -217,11 +218,12 @@ const PTS_FMT = {
 function rowEl(nameHtml, val, sub, pts, color, fmt, vramPts) {
   const el = document.createElement("div");
   el.className = "row";
-  const axis = pts && pts.length >= 2
-    ? `<span class="axis">${fmtAxisTs(pts[0][0])} →</span>` : "";
   // B 栏双线口径(11-28): 显存时序 ≥2 点 → 红实线=显存 + 灰虚线=主指标;
   // 无显存归因的卡(纯 CPU/C++ 服务)保持单线, 颜色不变.
   const dual = vramPts && vramPts.length >= 2 && pts && pts.length >= 2;
+  // 双线卡曲线被右侧 VRAM 读数让位, 起点时间标注改放左上(否则叠在让位区上)
+  const axis = pts && pts.length >= 2
+    ? `<span class="axis${dual ? " tl" : ""}">${fmtAxisTs(pts[0][0])} →</span>` : "";
   const chart = dual
     ? sparkline2(pts, MAIN_COLOR, vramPts, VRAM_COLOR)
     : sparkline(pts, color);
