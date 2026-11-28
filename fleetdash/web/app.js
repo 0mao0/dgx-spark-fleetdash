@@ -97,12 +97,13 @@ const VRAM_COLOR = "#e5484d";   // 显存=红实线(与温度行同色系, B 栏
 const MAIN_COLOR = "#8b98a9";   // 主指标=灰虚线
 function sparkline2(pts1, c1, pts2, c2, h = 46) {
   // pts1=主指标(c1 色, 虚线), pts2=显存(c2 色, 实线)
-  const W = 300, H = h, PAD = 4;
+  // RIGHT_PAD=曲线右侧让位区, 放实时显存读数(HTML 叠加, 不受非等比拉伸变形)
+  const W = 300, H = h, PAD = 4, RIGHT_PAD = 52;
   if (!pts1 || pts1.length < 2) return null;
   const t0 = pts1[0][0], t1 = pts1[pts1.length - 1][0];
   const span = Math.max(1, t1 - t0);
   const gap = span / pts1.length * 3;
-  const X = (t) => PAD + (t - t0) / span * (W - 2 * PAD);
+  const X = (t) => PAD + (t - t0) / span * (W - PAD - RIGHT_PAD);
   const geo = (pts, c, dash) => {
     const vs = pts.map((p) => p[1]);
     let lo = Math.min(...vs), hi = Math.max(...vs);
@@ -119,13 +120,20 @@ function sparkline2(pts1, c1, pts2, c2, h = 46) {
       ` vector-effect="non-scaling-stroke"/>` +
       `<circle cx="${X(last[0]).toFixed(1)}" cy="${Y(last[1]).toFixed(1)}" r="2.2" fill="${c}"/>`;
   };
-  let b = "";
+  let b = "", tag = "";
   if (pts2 && pts2.length >= 2) {
     // 显存线时间轴可能比主线短(服务刚上线): 裁剪进主线窗口
     const p2 = pts2.filter((p) => p[0] >= t0 - gap && p[0] <= t1 + gap);
-    if (p2.length >= 2) b = geo(p2, c2, "none");   // 红实线=显存, 最后画保证不被灰线盖住
+    // 窗口内峰值显存(GB10 服务常驻分配, 末点≈峰值; 峰值更稳)
+    const vpeak = Math.max(...p2.map((p) => p[1]));
+    if (vpeak > 0 && p2.length >= 2) {
+      b = geo(p2, c2, "none");       // 红实线=显存, 最后画保证不被灰线盖住
+      // 曲线右侧实时显存读数(随 30s 刷新)
+      const vy = fmtNum(vpeak / 1024, 1) + "G";
+      tag = `<span class="vtag" style="right:2px;top:calc(50% - 8px);color:${c2}">${vy}</span>`;
+    }
   }
-  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">` +
+  return tag + `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">` +
     `<g opacity="0.55">${geo(pts1, c1, "5 3")}</g>` + b + `</svg>`;
 }
 

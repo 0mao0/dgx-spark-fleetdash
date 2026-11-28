@@ -89,6 +89,10 @@ main {
 .chart .axis { position: absolute; top: 1px; right: 4px; z-index: 1;
   font-size: 9px; color: var(--faint); pointer-events: none;
   font-variant-numeric: tabular-nums; }
+/* 双线卡片曲线右侧实时显存读数(11-28 用户口径) */
+.chart .vtag { position: absolute; z-index: 2; font-size: 11px; font-weight: 600;
+  pointer-events: none; font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 4px var(--bg), 0 0 4px var(--bg); }
 /* 悬停读数 */
 #tip { position: fixed; z-index: 40; background: var(--card2);
   border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px;
