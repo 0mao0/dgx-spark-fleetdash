@@ -353,9 +353,7 @@ function svcRow(m, ser) {
     pts = g("act_rate").length ? g("act_rate") : g("req_run");
     ptsLabel = g("act_rate").length ? "请求/s" : "并发";
   }
-  // 每张卡片都带显存归因(GB10 统一内存: 这个数就是该服务实际占的内存)
-  if (m.vram && m.vram > 0) sub = (sub ? sub + " · " : "") + `VRAM ${fmtNum(m.vram / 1024, 1)}G`;
-  // 双线口径交给 rowEl: vram 时序 ≥2 点自动画 红实线=显存 + 灰虚线=主指标
+  // 显存读数只在曲线右侧显示(11-28 用户口径), 左侧 sub 不再重复 VRAM 文本
   const el = rowEl(nameHtml + (ptsLabel ? `<span class="badge">${ptsLabel}</span>` : ""),
                    val, sub, pts, dead ? "#e5484d" : color, PTS_FMT[ptsLabel], g("vram"));
   if (dead) el.classList.add("dead");
