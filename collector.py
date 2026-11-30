@@ -53,13 +53,13 @@ SERVICES = {
             # 8007 sage 转正服务 2026-10-25: 容器 sage-api(原 sage-tf-test :18892 测试实例),
             # restart=unless-stopped, 与服务同名免别名; 无 systemd 单元, 活体靠端口探。
             8007: ("sage-api", "llm", "sage-a1.5·TF"),
-            # 11-28 Inkling 升 sxuff 配方(vLLM 镜像+DFlash2 投机解码)入监: 容器
-            # inkling2-sxuff(:18900, host 网络, util 0.36, 实测 50 tok/s, 旧 stock
-            # 28.4 的 1.8×)。绑 tailnet IP 非回环, 本机 curl 127.0.0.1 不通属预期,
-            # 探活走 100.125.117.85 时 collector 按监听地址自处理(同 reuse/yolo 双绑口径)。
-            # 服务名==容器名(docker 户口, 显存/进程归因免别名)。
-            # vLLM 镜像自带 /metrics, llm 类型双路采集可用。
-            18900: ("inkling2-sxuff", "llm", "Inkling-2-Mini·vLLM"),
+            # 11-30 Inkling 换 TandemEngine v0.18(derisked NVFP4+DFlash2, systemd user
+            # unit tandem-inkling, 非容器): :18900 绑 tailnet IP 100.125.117.85,
+            # 实测 68.4 tok/s(单流)/131(4 路), 旧 sxuff(vLLM+DFlash2, 50 tok/s)同日停用,
+            # 容器 inkling2-sxuff 保留作回滚位。无 /metrics(引擎字段显—); vram 无容器
+            # 可认领亦 NULL —— 存活/探活为真口径(同 t2v-comfy 口径)。
+            # user unit 不进 UNITS(系统级 is-active 查不到, 同 supervisor 口径)。
+            18900: ("tandem-inkling", "llm", "Inkling-2-Mini·Tandem"),
             # 11-01 RE-USE 语音修复按需服务入监: 容器 reuse-enhance(NVIDIA 9.6M 洗声,
             # GPU ~1G), 宿主 18060(127.0.0.1+Tailscale 双绑), 公网经 VPS /api/reuse/
             # 带 key 发布。按需清洗(录参考音前), 不在 ASR 主链路上。docker 服务无
@@ -75,8 +75,7 @@ SERVICES = {
         # 10-25: embed/rerank 引擎 venv→docker(vllm/vllm-openai:v0.32.0),
         # 服务名沿用 embed-api/rerank-api(代理仍裸 systemd), 容器实名 embed/rerank。
         "containers": {"tf-qwen36": "tf_qwen36_35b",
-                       # 11-28: Inkling 升 sxuff(vLLM 镜像), 服务名=容器名同串, 显存/进程直接认领
-                       "inkling2-sxuff": "inkling2-sxuff",
+                       # 11-30: Inkling 走 TandemEngine user unit(非容器), 无显存认领, 不加别名
                        "embed-api": "embed", "rerank-api": "rerank",
                        # 10-29: ASR 换 Qwen3-ASR 后显存挂 q3asr-prod 容器(服务名≠容器名)
                        "asr-api": "q3asr-prod",
