@@ -619,23 +619,37 @@ def vllm_metrics(port):
             continue
         # vLLM 内置 FastAPI instrumentator 的 HTTP 计数: 精确请求数。
         # 要排除 /metrics 自身(我们每 30s 拉一次会虚增)与健康探针端点。
-        if line.startswith("http_requests_total{"):
-            handler = re.search(r'handler="([^"]*)"', line)
+        # TandemEngine(11-30): 同语义计数叫 qse_http_requests_total, 标签是
+        # route=("chat"/"health"/"metrics"/...)。route 归一成 handler 同名单:
+        # 非生成类 route 固定为 health/metrics/models/completions-status 等,
+        # 与 vLLM handler 排除表(health/metrics/…) 交集即排除集合; 生成路由
+        # (chat/completions/messages)按 vLLM 惯例前缀带 "/" 或不带, 均计入。
+        if line.startswith("http_requests_total{") or line.startswith("qse_http_requests_total{"):
+            handler = re.search(r'(?:handler|route)="([^"]*)"', line)
             try:
                 val = float(line.rsplit(None, 1)[1])
             except (ValueError, IndexError):
                 continue
             h = handler.group(1) if handler else ""
+            if h and not h.startswith("/"):    # qse 裸名 -> vLLM handler 路径形态
+                h = "/" + h
             # handler="none" = 未匹配路由的探测 404(监控噪声), 同样排除
             if (h in ("", "none", "/metrics", "/health", "/healthz", "/stats")
                     or h.startswith("/v1/models")):
                 continue
             http_total = (http_total or 0.0) + val
             continue
-        # 两家引擎共用一张表: vLLM 是 vllm:* (都带标签块), TensorFold 是
+        # 三家引擎共用一张表: vLLM 是 vllm:* (都带标签块), TensorFold 是
         # tensorfold:* (标签可选, 如 kv 带 stream="N"). TensorFold 没有
         # decode/queue 时长直方图, 对应字段自然缺省 (卡片显示 —, 不是 0)。
-        m = re.match(r"^(vllm:|tensorfold:)([\w:]+)(?:\{[^}]*\})?\s+([\d.eE+\-]+)$", line)
+        # TandemEngine(:18900 inkling, 11-30)是 qse_* 扁平命名: 指标名与 vLLM
+        # 语义同名(qse_ 替换为 vllm: 后逐条复用下表)。两处语义等价已实证:
+        #   gen_tok_sum <- request_completion_tokens_sum(与 generation_tokens_total 逐值相等)
+        #   dec_sum     <- request_decode_tokens_per_second_sum(每请求速率和,
+        #                 Δgen_tok_sum/Δdec_sum = 调和平均 decode tok/s; 单请求时与
+        #                 vLLM 口径逐位一致, 并发多请求时偏低估)。
+        # queue_ms 缺省: qse_request_queue_seconds_* 存在但暂不采(卡片留 —)。
+        m = re.match(r"^(vllm:|tensorfold:|qse_)([\w:]+)(?:\{[^}]*\})?\s+([\d.eE+\-]+)$", line)
         if not m:
             continue
         eng, name, val = m.group(1)[:-1], m.group(2), m.group(3)
@@ -669,6 +683,12 @@ def vllm_metrics(port):
             elif name == "mtp_drafted_total":
                 out["mtp_drf"] = v
             continue
+        if eng == "qse":
+            # TandemEngine: qse_* -> vllm:* 同语义映射; 非 vLLM 同名的指标跳过
+            ALT = {"request_completion_tokens_sum": "request_generation_tokens_sum",
+                   "request_decode_tokens_per_second_sum": "request_decode_time_seconds_sum"}
+            if name in ALT:
+                name = ALT[name]
         name = f"vllm:{name}"
         if name == "vllm:generation_tokens_total":
             out["gen_tokens"] = v
